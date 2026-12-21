@@ -1,0 +1,88 @@
+name: Parts Unlimited CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: powershell
+
+env:
+  BUILD_CONFIGURATION: Release
+  PROJECT_PATH: src/LabWeb/LabWeb.csproj
+
+jobs:
+  build:
+    name: Build
+    runs-on: [self-hosted, windows, x64, lab-ci]
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check .NET SDK
+        run: |
+          $sdks = & dotnet --list-sdks
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sdks | Write-Output
+          if (-not ($sdks -match '^10\.0\.')) {
+            throw '.NET 10 SDK was not found on this runner.'
+          }
+
+      - name: Restore
+        run: dotnet restore "$env:PROJECT_PATH"
+
+      - name: Build
+        run: dotnet build "$env:PROJECT_PATH" -c "$env:BUILD_CONFIGURATION" --no-restore
+
+      - name: Publish files
+        run: dotnet publish "$env:PROJECT_PATH" -c "$env:BUILD_CONFIGURATION" --no-build -o artifacts/publish
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: labweb-build
+          path: artifacts/publish/
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke-tests:
+    name: HTTP smoke tests
+    needs: build
+    runs-on: [self-hosted, windows, x64, lab-ci]
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout test script
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download build output
+        uses: actions/download-artifact@v4
+        with:
+          name: labweb-build
+          path: artifacts/publish
+
+      - name: Run HTTP checks
+        run: ./scripts/smoke.ps1
+
+      - name: Upload test results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: http-test-results
+          path: |
+            artifacts/test-results.txt
+            artifacts/server-out.log
+            artifacts/server-err.log
+          if-no-files-found: warn
+          retention-days: 7
