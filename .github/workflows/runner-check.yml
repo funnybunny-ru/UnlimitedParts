@@ -1,0 +1,21 @@
+name: Runner check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: [self-hosted, windows, x64, lab-ci]
+    timeout-minutes: 5
+    steps:
+      - name: Confirm selected runner
+        shell: cmd
+        env:
+          LAB_RUNNER_NAME: ${{ runner.name }}
+        run: |
+          echo Runner=%LAB_RUNNER_NAME%
+          echo OS=%RUNNER_OS% Arch=%RUNNER_ARCH%
+          if /I not "%LAB_RUNNER_NAME%"=="DESKTOP-Q4DACHO" exit /b 1
